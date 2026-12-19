@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+
+metadata:
+  name: webapp-ingress
+  namespace: talent-forge
+
+spec:
+  ingressClassName: traefik
+
+  rules:
+    - host: myapp.local
+
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+
+            backend:
+              service:
+                name: webapp-service
+                port:
+                  number: 80
