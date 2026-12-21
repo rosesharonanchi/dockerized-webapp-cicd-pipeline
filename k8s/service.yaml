@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: webapp-service
+  namespace: talent-forge
+
+spec:
+  type: ClusterIP
+
+  selector:
+    app: webapp
+
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: 80
+
+      
