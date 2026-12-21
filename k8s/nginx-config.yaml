@@ -17,4 +17,10 @@ data:
             index index.html;
             try_files $uri $uri/ =404;
         }
+        location = /healthz {
+            auth_basic off;
+            access_log off;
+            return 200 "healthy";
+            add_header Content-Type text/plain;
+        }
     }
