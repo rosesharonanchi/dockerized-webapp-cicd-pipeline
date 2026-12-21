@@ -1,6 +1,8 @@
 
 # Technical Documentation
-## Dockerized Web Application – End-to-End CI/CD Pipeline
+
+## Dockerized Web Application – End-to-End CI/CD Pipeline with Kubernetes
+
 
 ## 1. Project Overview
 
@@ -557,9 +559,630 @@ The combination of GitHub Actions, Docker, Docker Hub, Render, and UptimeRobot p
 
 ---
 
+---
+
+## 14. Kubernetes Container Orchestration
+
+In addition to the existing Docker and CI/CD implementation, the project now includes Kubernetes configuration for deploying and managing the containerized web application.
+
+The Kubernetes implementation demonstrates how an application packaged as a Docker image can be deployed into a cluster, managed through Kubernetes resources, and exposed through a Service and Ingress controller.
+
+The local Kubernetes environment is created using Kind (Kubernetes in Docker).
+
+### 14.1 Kubernetes Architecture
+
+The Kubernetes deployment follows this structure:
+
+```text
+                 Developer
+                     |
+                     v
+              Docker Image
+                     |
+                     v
+              Kind Cluster
+                     |
+                     v
+             talent-forge Namespace
+                     |
+                     v
+                Deployment
+                     |
+                     v
+                Application
+                   Pods
+                     |
+                     v
+                  Service
+                     |
+                     v
+                 Ingress
+                     |
+                     v
+                  Traefik
+                     |
+                     v
+              myapp.local
+```
+
+The application runs inside Kubernetes Pods. A Deployment manages the desired number of replicas, while a Service provides a stable internal endpoint.
+
+Ingress provides HTTP routing, and Traefik acts as the Ingress controller that handles incoming requests.
+
+### 14.2 Kubernetes Technology Stack
+
+| Technology | Responsibility |
+|---|---|
+| Kubernetes | Container orchestration |
+| Kind | Local Kubernetes cluster |
+| kubectl | Kubernetes command-line management |
+| Deployment | Pod lifecycle and replica management |
+| Service | Stable application networking |
+| Ingress | HTTP routing |
+| Traefik | Ingress controller |
+| ConfigMap | Nginx configuration management |
+| Secret | Authentication credential storage |
+
+### 14.3 Kubernetes Directory Structure
+
+The Kubernetes configuration files are stored in the repository's `k8s/` directory.
+
+```text
+k8s/
+├── deployment.yaml
+├── service.yaml
+├── ingress.yaml
+└── nginx-config.yaml
+```
+
+Each manifest defines a Kubernetes resource.
+
+| Manifest | Resource | Responsibility |
+|---|---|---|
+| `deployment.yaml` | Deployment | Defines the application Pods and replica configuration |
+| `service.yaml` | Service | Provides a stable network endpoint for the application |
+| `ingress.yaml` | Ingress | Defines HTTP routing to the application |
+| `nginx-config.yaml` | ConfigMap | Stores the Nginx server configuration |
+
+The Kubernetes Secret named `webapp-auth` stores the authentication credentials separately from the application configuration.
+
+### 14.4 Creating the Kind Cluster
+
+Kind allows Kubernetes to run locally using Docker containers as cluster nodes.
+
+Create the cluster:
+
+```powershell
+kind create cluster --name kind
+```
+
+Check that the cluster is available:
+
+```powershell
+kubectl cluster-info
+```
+
+Verify the cluster nodes:
+
+```powershell
+kubectl get nodes
+```
+
+The node should appear in a Ready state before deploying the application.
+
+If the cluster already exists, it does not need to be created again.
+
+### 14.5 Creating the Application Namespace
+
+A Kubernetes namespace provides logical separation for application resources.
+
+The project uses:
+
+```text
+talent-forge
+```
+
+Create the namespace:
+
+```powershell
+kubectl create namespace talent-forge
+```
+
+If the namespace already exists, continue without recreating it.
+
+Verify the namespace:
+
+```powershell
+kubectl get namespaces
+```
+
+Using a dedicated namespace makes it easier to manage and inspect the application's resources without mixing them with unrelated workloads.
+
+### 14.6 Deploying the Application
+
+The application is deployed using the Kubernetes manifests stored in the `k8s/` directory.
+
+Apply the configuration:
+
+```powershell
+kubectl apply -f k8s/
+```
+
+This creates or updates the Kubernetes resources defined in the manifests.
+
+Verify the Deployment:
+
+```powershell
+kubectl get deployments -n talent-forge
+```
+
+Check the Pods:
+
+```powershell
+kubectl get pods -n talent-forge
+```
+
+Check the Services:
+
+```powershell
+kubectl get services -n talent-forge
+```
+
+The Deployment is configured to maintain two application replicas.
+
+This means Kubernetes attempts to keep two application Pods running. If a Pod becomes unavailable, the Deployment controller works to restore the desired replica count.
+
+### 14.7 Kubernetes Deployment Configuration
+
+The application Deployment is named:
+
+```text
+webapp
+```
+
+Its configuration includes:
+
+| Setting | Configuration |
+|---|---|
+| Deployment name | `webapp` |
+| Namespace | `talent-forge` |
+| Replicas | 2 |
+| Container port | 80 |
+| Base image | Nginx Alpine |
+| CPU request | 100m |
+| Memory request | 64Mi |
+| CPU limit | 500m |
+| Memory limit | 256Mi |
+
+#### Resource Requests and Limits
+
+Resource requests define the minimum CPU and memory resources Kubernetes uses when scheduling the application container.
+
+Resource limits define the maximum CPU and memory the container can consume.
+
+These settings help prevent the application from consuming excessive cluster resources.
+
+#### Rolling Update Strategy
+
+The Deployment uses a rolling update strategy.
+
+The configuration includes:
+
+- `maxSurge: 1`
+- `maxUnavailable: 0`
+- `minReadySeconds: 5`
+
+During an update, Kubernetes can create an additional Pod while replacing the existing Pods.
+
+Setting `maxUnavailable` to zero helps maintain the desired availability during the update process, provided the cluster has sufficient resources and the replacement Pods become ready.
+
+### 14.8 Kubernetes Service
+
+The Service is named:
+
+```text
+webapp-service
+```
+
+It provides a stable network endpoint for the application Pods.
+
+Instead of requiring clients to communicate with individual Pod IP addresses, the Service forwards traffic to the Pods selected by its configuration.
+
+The application uses port `80`.
+
+Verify the Service:
+
+```powershell
+kubectl get svc -n talent-forge
+```
+
+To access the application directly through the Service using port forwarding:
+
+```powershell
+kubectl port-forward -n talent-forge svc/webapp-service 8081:80
+```
+
+Then visit:
+
+```text
+http://localhost:8081
+```
+
+This provides a way to test the application without using Ingress.
+
+### 14.9 Ingress and Traefik Configuration
+
+Ingress provides HTTP routing to services inside the Kubernetes cluster.
+
+The project uses an Ingress resource named:
+
+```text
+webapp-ingress
+```
+
+The configured hostname is:
+
+```text
+myapp.local
+```
+
+Traefik acts as the Ingress controller and handles requests routed through the Ingress resource.
+
+Verify the Ingress:
+
+```powershell
+kubectl get ingress -n talent-forge
+```
+
+Check the Traefik namespace:
+
+```powershell
+kubectl get pods -n traefik
+```
+
+#### Local Hostname Configuration
+
+On Windows, edit the hosts file using administrator privileges:
+
+```text
+C:\Windows\System32\drivers\etc\hosts
+```
+
+Add:
+
+```text
+127.0.0.1 myapp.local
+```
+
+This maps the local hostname to the loopback address.
+
+#### Accessing the Application Through Traefik
+
+Use port forwarding to expose the Traefik Service locally:
+
+```powershell
+kubectl port-forward -n traefik svc/traefik 8080:80
+```
+
+Keep the port-forwarding terminal running.
+
+Open another terminal or browser and visit:
+
+```text
+http://myapp.local:8080
+```
+
+This sends the request through the local hostname to the Traefik Ingress controller, which routes it to the application Service.
+
+### 14.10 Nginx Configuration Using ConfigMap
+
+The project uses a ConfigMap named:
+
+```text
+nginx-config
+```
+
+A ConfigMap allows application configuration to be stored separately from the container image.
+
+The Nginx configuration is mounted into the container at:
+
+```text
+/etc/nginx/conf.d/default.conf
+```
+
+The configuration includes a health-check endpoint:
+
+```text
+/healthz
+```
+
+This endpoint returns an HTTP 200 response and is excluded from Basic Authentication so Kubernetes can check application health without requiring login credentials.
+
+The configuration is mounted using `subPath`.
+
+**Important:** Changes to a ConfigMap mounted through `subPath` are not automatically reflected in the running container. Restart the Deployment after updating the configuration:
+
+```powershell
+kubectl rollout restart deployment/webapp -n talent-forge
+```
+
+Check the rollout:
+
+```powershell
+kubectl rollout status deployment/webapp -n talent-forge
+```
+
+### 14.11 Kubernetes Secret and Basic Authentication
+
+The project uses a Kubernetes Secret named:
+
+```text
+webapp-auth
+```
+
+The Secret stores the authentication credential used by the Nginx configuration.
+
+The password file is generated using the Apache HTTP Server utility:
+
+```powershell
+docker run --rm -it httpd:alpine htpasswd -nB talentadmin
+```
+
+The generated credential can be saved to a temporary file and used when creating the Kubernetes Secret.
+
+For example, after saving the generated output to:
+
+```text
+$env:TEMP\talent-forge.htpasswd
+```
+
+Create the Secret:
+
+```powershell
+kubectl create secret generic webapp-auth `
+  --from-file=.htpasswd="$env:TEMP\talent-forge.htpasswd" `
+  -n talent-forge
+```
+
+Verify that the Secret exists:
+
+```powershell
+kubectl get secrets -n talent-forge
+```
+
+Kubernetes Secrets provide a separate resource for sensitive configuration. However, Base64 encoding is not encryption. Access to Secrets should be restricted, and production environments should use appropriate encryption and access-control mechanisms.
+
+### 14.12 Application Health Checks
+
+Kubernetes uses readiness and liveness probes to monitor the application container.
+
+Both probes use the `/healthz` endpoint.
+
+**Readiness probe**
+
+The readiness probe checks whether the application is ready to receive traffic.
+
+If the application is not ready, Kubernetes removes the Pod from the Service's available endpoints until it becomes ready again.
+
+**Liveness probe**
+
+The liveness probe checks whether the application is still functioning.
+
+If the liveness probe repeatedly fails, Kubernetes can restart the container.
+
+These checks help Kubernetes respond to application failures instead of relying only on whether a container process is running.
+
+### 14.13 Verifying Application Health
+
+Check the application Pods:
+
+```powershell
+kubectl get pods -n talent-forge
+```
+
+Inspect the Deployment:
+
+```powershell
+kubectl describe deployment webapp -n talent-forge
+```
+
+Inspect an individual Pod:
+
+```powershell
+kubectl describe pod <pod-name> -n talent-forge
+```
+
+View application logs:
+
+```powershell
+kubectl logs -n talent-forge deployment/webapp
+```
+
+Check the health endpoint through the Service:
+
+```powershell
+kubectl port-forward -n talent-forge svc/webapp-service 8081:80
+```
+
+In another terminal:
+
+```powershell
+curl.exe -i http://localhost:8081/healthz
+```
+
+The expected response is HTTP 200.
+
+### 14.14 Self-Healing Verification
+
+One of Kubernetes' important capabilities is self-healing.
+
+The Deployment controller continuously compares the actual number of running Pods with the desired replica count.
+
+To test this behavior, first list the application Pods:
+
+```powershell
+kubectl get pods -n talent-forge
+```
+
+Delete one application Pod:
+
+```powershell
+kubectl delete pod <pod-name> -n talent-forge
+```
+
+Then check the Pods again:
+
+```powershell
+kubectl get pods -n talent-forge
+```
+
+Kubernetes should create a replacement Pod to restore the desired replica count.
+
+This demonstrates how the Deployment controller maintains the application's desired state.
+
+### 14.15 Rolling Update Verification
+
+A rolling update replaces application Pods gradually rather than intentionally removing all replicas at once.
+
+Restart the Deployment:
+
+```powershell
+kubectl rollout restart deployment/webapp -n talent-forge
+```
+
+Monitor the rollout:
+
+```powershell
+kubectl rollout status deployment/webapp -n talent-forge
+```
+
+Check the Pods:
+
+```powershell
+kubectl get pods -n talent-forge
+```
+
+The rollout status command helps confirm whether the Deployment has completed its update.
+
+For an availability test, repeatedly send HTTP requests to the application while the restart is taking place and observe whether successful responses continue.
+
+### 14.16 Kubernetes Troubleshooting
+
+#### Pods Are Not Starting
+
+Check Pod status:
+
+```powershell
+kubectl get pods -n talent-forge
+```
+
+Inspect the affected Pod:
+
+```powershell
+kubectl describe pod <pod-name> -n talent-forge
+```
+
+Review container logs:
+
+```powershell
+kubectl logs <pod-name> -n talent-forge
+```
+
+Possible causes include image pull failures, configuration errors, resource constraints, or failed health checks.
+
+#### Service Is Not Accessible
+
+Check the Service:
+
+```powershell
+kubectl get svc -n talent-forge
+```
+
+Check the Pod labels and endpoints:
+
+```powershell
+kubectl get endpoints -n talent-forge
+```
+
+Verify that the Service selector matches the labels on the application Pods.
+
+#### Ingress Is Not Routing Requests
+
+Check the Ingress:
+
+```powershell
+kubectl get ingress -n talent-forge
+```
+
+Inspect Traefik:
+
+```powershell
+kubectl get pods -n traefik
+kubectl get svc -n traefik
+```
+
+Also verify the local hosts file entry and the Traefik port-forwarding process.
+
+#### Configuration Changes Are Not Applied
+
+If the Nginx ConfigMap was updated, restart the Deployment because the configuration is mounted using `subPath`:
+
+```powershell
+kubectl rollout restart deployment/webapp -n talent-forge
+```
+
+### 14.17 Kubernetes Verification Checklist
+
+| Component | Verification | Expected Result |
+|---|---|---|
+| Kind | `kubectl get nodes` | Cluster node is Ready |
+| Namespace | `kubectl get namespaces` | `talent-forge` exists |
+| Deployment | `kubectl get deployments -n talent-forge` | Deployment is available |
+| Pods | `kubectl get pods -n talent-forge` | Two replicas are running and Ready |
+| Service | `kubectl get svc -n talent-forge` | Service exists |
+| Ingress | `kubectl get ingress -n talent-forge` | Ingress resource exists |
+| ConfigMap | `kubectl get configmap -n talent-forge` | Nginx configuration exists |
+| Secret | `kubectl get secrets -n talent-forge` | Authentication Secret exists |
+| Health check | Request `/healthz` | HTTP 200 |
+| Self-healing | Delete an application Pod | Replacement Pod is created |
+| Rolling update | Restart Deployment | Rollout completes successfully |
+| Application access | Visit `http://myapp.local:8080` | Website loads through Ingress |
+
+### 14.18 Relationship Between the Existing CI/CD Pipeline and Kubernetes
+
+The original project pipeline remains responsible for:
+
+1. Managing source code through GitHub.
+2. Building the Docker image using GitHub Actions.
+3. Publishing the image to Docker Hub.
+4. Triggering Render deployment through the deploy hook.
+5. Monitoring the public Render application using UptimeRobot.
+
+The Kubernetes implementation extends the project by introducing a separate environment for container orchestration.
+
+It demonstrates how the application can also be deployed and managed using Kubernetes resources such as Deployments, Services, Ingress, ConfigMaps, and Secrets.
+
+**Current implementation distinction:** The existing GitHub Actions workflow documents automated Docker image publishing and Render deployment. The Kubernetes deployment is managed separately using Kind and `kubectl`; automatic deployment to Kubernetes has not been established as part of that workflow.
+
+This distinction keeps the documented CI/CD process accurate while showing the additional Kubernetes capabilities implemented in the project.
+
+---
+
+## 15. Updated Project Conclusion
+
+The project demonstrates an end-to-end DevOps implementation covering source code management, Docker containerization, automated CI/CD, container image publishing, cloud deployment, application monitoring, and Kubernetes orchestration.
+
+GitHub Actions automates the original image build and publishing workflow, Docker Hub stores the container image, Render provides cloud hosting, and UptimeRobot monitors application availability.
+
+The additional Kubernetes implementation extends the project with container orchestration, replica management, service networking, Ingress routing, configuration management, health checks, rolling updates, and self-healing.
+
+Together, these components demonstrate practical experience across application delivery, deployment automation, cloud hosting, monitoring, and container orchestration.
+
+---
+
 ## Project Information
 
-**Project:** Dockerized Web Application – End-to-End CI/CD Pipeline
+**Project:** Dockerized Web Application – End-to-End CI/CD Pipeline with Kubernetes
 
 **Author:** Rose Sharon Anchi
 
@@ -574,3 +1197,4 @@ https://hub.docker.com/r/rosesharon/dockerized-webapp-cicd-pipeline
 
 **Live Application:**  
 https://dockerized-webapp-cicd-pipeline.onrender.com
+
