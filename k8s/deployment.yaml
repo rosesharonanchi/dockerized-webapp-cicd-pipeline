@@ -28,3 +28,22 @@ spec:
             - containerPort: 80
               name: http
               protocol: TCP
+         
+          volumeMounts:
+            - name: nginx-config-volume
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+
+            - name: nginx-auth-volume
+              mountPath: /etc/nginx/auth
+              readOnly: true
+
+      volumes:
+        - name: nginx-config-volume
+          configMap:
+            name: nginx-config
+
+        - name: nginx-auth-volume
+          secret:
+            secretName: webapp-auth    
