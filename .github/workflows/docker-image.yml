@@ -1,5 +1,5 @@
 
-name: Docker Image CI/CD
+name: Docker Image CI/CD and Kubernetes Deployment
 
 on:
   push:
@@ -50,6 +50,81 @@ jobs:
         run: |
           curl --fail --silent --show-error \
             --request POST "$RENDER_DEPLOY_HOOK"
+          
+  deploy-to-kubernetes:
+    name: Deploy to Kind Kubernetes
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    runs-on: [self-hosted, Windows, X64]
+
+    env:
+      IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/dockerized-webapp-cicd-pipeline
+      IMAGE_TAG: ${{ github.sha }}
+      K8S_NAMESPACE: talent-forge
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Kubernetes cluster
+        shell: powershell
+        run: |
+          kubectl config current-context
+          kubectl get nodes
+
+      - name: Check required Kubernetes Secret
+        shell: powershell
+        run: |
+          kubectl get secret webapp-auth -n $env:K8S_NAMESPACE
+          if ($LASTEXITCODE -ne 0) {
+            throw "Kubernetes Secret webapp-auth is missing."
+          }
+
+      - name: Apply Kubernetes configuration
+        shell: powershell
+        run: |
+          kubectl apply -f .\k8s\nginx-config.yaml
+          if ($LASTEXITCODE -ne 0) { throw "ConfigMap apply failed." }
+
+          kubectl apply -f .\k8s\service.yaml
+          if ($LASTEXITCODE -ne 0) { throw "Service apply failed." }
+
+          kubectl apply -f .\k8s\ingress.yaml
+          if ($LASTEXITCODE -ne 0) { throw "Ingress apply failed." }
+
+      - name: Deploy the new Docker image
+        shell: powershell
+        run: |
+          $image = "$($env:IMAGE_NAME):$($env:IMAGE_TAG)"
+
+          $manifest = Get-Content .\k8s\deployment.yaml -Raw
+          $manifest = $manifest -replace '(?m)^(\s*image:\s*).+$', ('$1' + $image)
+
+          $tempManifest = Join-Path $env:RUNNER_TEMP "deployment.yaml"
+          [System.IO.File]::WriteAllText(
+            $tempManifest,
+            $manifest,
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
+          kubectl apply -f $tempManifest -n $env:K8S_NAMESPACE
+          if ($LASTEXITCODE -ne 0) { throw "Deployment apply failed." }
+
+          kubectl rollout status deployment/webapp -n $env:K8S_NAMESPACE --timeout=300s
+          if ($LASTEXITCODE -ne 0) { throw "Kubernetes rollout failed." }
+
+      - name: Verify Kubernetes deployment
+        shell: powershell
+        run: |
+          kubectl get deployments -n $env:K8S_NAMESPACE
+          kubectl get pods -n $env:K8S_NAMESPACE
+          kubectl get services -n $env:K8S_NAMESPACE
+
+          Write-Host "Deployed image:"
+          kubectl get deployment webapp -n $env:K8S_NAMESPACE -o jsonpath='{.spec.template.spec.containers[0].image}'
+          Write-Host ""
+        
 
 
       
